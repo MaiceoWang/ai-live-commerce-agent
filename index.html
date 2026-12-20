@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live Commerce · 片段工作台</title>
+<style>body{margin:0;background:#f3f5f8;color:#202936;font:15px system-ui}main{max-width:900px;margin:50px auto;padding:0 20px}h1{font-size:30px;margin-bottom:8px}header p{color:#687588}section{background:white;padding:24px;border:1px solid #e0e5ec;border-radius:16px;margin:20px 0}button{background:#1857c8;color:white;border:0;border-radius:8px;padding:10px 17px;cursor:pointer}button:disabled{opacity:.4}select,input,textarea{font:inherit}textarea{width:100%;box-sizing:border-box;min-height:155px;border:1px solid #dbe1e8;padding:14px;border-radius:8px;margin:14px 0}progress{width:100%;height:10px}article{display:grid;grid-template-columns:24px 1fr 70px;margin:12px 0;padding:15px 0;border-bottom:1px solid #eee}article p{font-size:13px;color:#677489;margin:5px 0}small{color:#687588}#status{white-space:pre-line}</style>
+<main><header><h1>直播片段工作台</h1><p>时间轴 · 内容分析 · 批量导出</p></header>
+<section><label>场景 <select id="scene"><option value="commerce">带货</option><option value="launch">上新</option><option value="promotion">大促</option></select></label> <button id="load">加载示例</button>
+<textarea id="transcript" placeholder="带时间戳的 JSON 转写片段"></textarea><button id="run">分析转写</button>
+<p><input id="file" type="file" accept="video/*"> <button id="upload">转写视频</button></p></section>
+<section><small id="status">等待任务</small><progress id="progress" max="100" value="0"></progress><div id="clips"></div><button id="export" disabled>导出所选片段</button></section></main>
+<script>
+const el=id=>document.getElementById(id);let source,taskId;
+async function json(url,options){const r=await fetch(url,options);if(!r.ok)throw Error(await r.text());return r.json()}
+function error(e){el("status").textContent=e.message;}
+el("load").onclick=async()=>{try{el("transcript").value=JSON.stringify(await json("/sample"),null,2)}catch(e){error(e)}};
+function watch(id){if(source)source.close();taskId=id;el("clips").replaceChildren();el("export").disabled=true;
+source=new EventSource("/tasks/"+id+"/events");source.onmessage=event=>{const t=JSON.parse(event.data);el("status").textContent=t.stage+(t.error?" · "+t.error:"");el("progress").value=t.progress;
+if(t.status==="done"){source.close();t.result.clips.forEach((c,i)=>{const a=document.createElement("article"),box=document.createElement("input"),body=document.createElement("div"),title=document.createElement("strong"),detail=document.createElement("p"),score=document.createElement("span");
+box.type="checkbox";box.checked=true;box.value=i;title.textContent=c.title;detail.textContent=c.start.toFixed(1)+"s – "+c.end.toFixed(1)+"s · "+c.evidence;score.textContent=c.score+"/10";body.append(title,detail);a.append(box,body,score);el("clips").append(a)});el("export").disabled=!t.result.video||!t.result.clips.length}
+if(t.status==="failed")source.close()};source.onerror=()=>{el("status").textContent="连接中断，正在恢复";};}
+el("run").onclick=async()=>{try{const data=await json("/tasks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({scene:el("scene").value,segments:JSON.parse(el("transcript").value)})});watch(data.id)}catch(e){error(e)}};
+el("upload").onclick=async()=>{try{const f=el("file").files[0];if(!f)throw Error("请选择视频");const body=new FormData();body.append("video",f);body.append("scene",el("scene").value);el("status").textContent="正在上传";watch((await json("/video",{method:"POST",body})).id)}catch(e){error(e)}};
+el("export").onclick=async()=>{try{const ids=[...el("clips").querySelectorAll("input:checked")].map(x=>Number(x.value));const res=await fetch("/tasks/"+taskId+"/export",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(ids)});if(!res.ok)throw Error(await res.text());const u=URL.createObjectURL(await res.blob()),a=document.createElement("a");a.href=u;a.download="clips.zip";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}catch(e){error(e)}};
+</script></html>
